@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SGA Industrial - Scan & Go</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;600&display=swap');
+
+        :root {
+            --neon: #00f2ff; --green: #00ff88; --red: #ff004c; --dark: #020617;
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; background: var(--dark);
+            color: white; margin: 0; padding: 10px; min-height: 100vh;
+            display: flex; flex-direction: column; align-items: center;
+        }
+
+        .bg-grid {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(0, 242, 255, 0.05) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(0, 242, 255, 0.05) 1px, transparent 1px);
+            background-size: 40px 40px; z-index: -1;
+        }
+
+        .container { 
+            width: 100%; max-width: 450px; background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(0, 242, 255, 0.2); border-radius: 20px;
+            padding: 20px; box-sizing: border-box; backdrop-filter: blur(15px);
+        }
+
+        h2 { 
+            font-family: 'Orbitron', sans-serif; color: var(--neon); 
+            text-align: center; font-size: 1.1rem; letter-spacing: 3px;
+            margin-bottom: 20px; text-transform: uppercase;
+        }
+
+        .scanner-frame { 
+            width: 100%; aspect-ratio: 1; background: #000; border-radius: 15px;
+            border: 2px solid var(--neon); overflow: hidden; position: relative;
+            margin-bottom: 15px;
+        }
+
+        #webcam-container canvas, #img-preview { 
+            width: 100% !important; height: 100% !important; object-fit: cover; 
+        }
+
+        .laser {
+            position: absolute; width: 100%; height: 2px; background: var(--neon);
+            box-shadow: 0 0 15px var(--neon); animation: scan 3s infinite linear;
+            z-index: 5;
+        }
+        @keyframes scan { 0% { top: 0; } 100% { top: 100%; } }
+
+        .btn {
+            width: 100%; padding: 14px; margin-top: 10px; border-radius: 12px;
+            border: none; font-family: 'Orbitron'; font-weight: 700;
+            cursor: pointer; text-transform: uppercase; font-size: 0.75rem;
+            transition: 0.3s;
+        }
+
+        .btn-main { background: var(--neon); color: #000; }
+        .btn-switch { background: #6366f1; color: white; }
+        .btn-stop { background: var(--red); color: white; }
+        .btn-file { background: #334155; color: white; }
+
+        #status-bar {
+            padding: 12px; text-align: center; border-radius: 10px;
+            font-family: 'Orbitron'; font-size: 0.75rem; margin-bottom: 15px;
+            background: rgba(0, 242, 255, 0.1); border: 1px solid var(--neon);
+            color: var(--neon); transition: 0.3s;
+        }
+
+        #worker-card {
+            display: none; background: #ffffff; color: #020617;
+            border-radius: 15px; padding: 25px; margin-top: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .card-header { 
+            display: flex; gap: 15px; align-items: center; 
+            border-bottom: 2px solid #020617; padding-bottom: 15px;
+        }
+
+        #p-photo { width: 80px; height: 80px; border-radius: 10px; object-fit: cover; border: 2px solid #020617; }
+
+        table { width: 100%; font-size: 0.85rem; border-collapse: collapse; margin: 20px 0; }
+        th, td { border: 1px solid #cbd5e1; padding: 12px; text-align: left; }
+        th { background: #f1f5f9; }
+
+        .approved-stamp {
+            color: #16a34a; font-weight: 900; text-transform: uppercase;
+            border: 3px solid #16a34a; display: inline-block; padding: 5px 10px;
+            transform: rotate(-5deg); margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+
+<div class="container">
+    <h2>SGA - SCAN SYSTEM</h2>
+
+    <div id="status-bar">SISTEMA INACTIVO</div>
+
+    <div class="scanner-frame" id="frame">
+        <div class="laser" id="laser-line" style="display:none;"></div>
+        <div id="webcam-container"></div>
+        <img id="img-preview" style="display:none;">
+    </div>
+
+    <div id="ui-main">
+        <button class="btn btn-main" onclick="startApp('user')">INICIAR CÁMARA</button>
+        <button class="btn btn-switch" onclick="toggleCamera()">CAMBIAR CÁMARA</button>
+        <button class="btn btn-file" onclick="document.getElementById('file-in').click()">SUBIR FOTO</button>
+        <button class="btn btn-stop" onclick="stopApp()">DETENER / REINICIAR</button>
+        <input type="file" id="file-in" style="display:none" onchange="handleImage(event)" accept="image/*">
+    </div>
+
+    <div id="id-section" style="display:none; margin-top:20px;">
+        <input type="text" id="dni-input" placeholder="INGRESE ID" 
+               style="width:100%; padding:14px; border-radius:10px; background:#000; color:var(--neon); border:1px solid var(--neon); text-align:center; font-family:'Orbitron'; box-sizing: border-box;">
+        <button class="btn" style="background:var(--green); color:#000;" onclick="showReport()">GENERAR REPORTE</button>
+    </div>
+
+    <div id="worker-card">
+        <div class="card-header">
+            <img id="p-photo">
+            <div>
+                <b style="font-size:1.1rem;">REPORTE OFICIAL SGA</b><br>
+                <span id="p-dni" style="font-size:0.9rem; color:#64748b;"></span>
+            </div>
+        </div>
+        <table>
+            <thead><tr><th>DETALLE</th><th>VALOR</th></tr></thead>
+            <tbody>
+                <tr><td>FECHA Y HORA</td><td id="p-time"></td></tr>
+                <tr><td>VALIDACIÓN EPP</td><td>CUMPLIDO</td></tr>
+                <tr><td>ZONA</td><td>ACCESO RESTRINGIDO</td></tr>
+            </tbody>
+        </table>
+        <div class="approved-stamp">VALIDADO POR OBRAS SR</div>
+        <button class="btn btn-main" onclick="downloadReport()" style="margin-top:25px;">📥 DESCARGAR JPG</button>
+        <button class="btn btn-stop" onclick="resetSystem()">NUEVO ESCANEO</button>
+    </div>
+</div>
+
+<script>
+    const MODEL_URL = "https://teachablemachine.withgoogle.com/models/kdNYPtRnB/";
+    let model, webcam, isScanning = false;
+    let currentFacing = "user";
+    
+    // Variables para Precisión (Promedio Móvil)
+    let predictionHistory = [];
+    const SMOOTHING_FRAMES = 10; // Analiza 10 frames para confirmar detección
+
+    async function startApp(mode) {
+        stopApp(); // Limpia cualquier estado anterior
+        document.getElementById('status-bar').innerText = "CARGANDO IA...";
+        
+        try {
+            if (!model) model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+            
+            currentFacing = mode;
+            webcam = new tmImage.Webcam(400, 400, mode === 'user');
+            await webcam.setup({ facingMode: mode });
+            await webcam.play();
+            
+            document.getElementById("webcam-container").innerHTML = "";
+            document.getElementById("webcam-container").appendChild(webcam.canvas);
+            document.getElementById("img-preview").style.display = "none";
+            document.getElementById("laser-line").style.display = "block";
+            document.getElementById('status-bar').innerText = "BUSCANDO EPP...";
+            
+            isScanning = true;
+            predictionHistory = [];
+            predictLoop();
+        } catch (err) {
+            document.getElementById('status-bar').innerText = "ERROR DE CÁMARA";
+            console.error(err);
+        }
+    }
+
+    async function predictLoop() {
+        if (!isScanning) return;
+        webcam.update();
+        
+        const predictions = await model.predict(webcam.canvas);
+        const probEPP = predictions[0].probability;
+
+        // Lógica de precisión: Almacenamos las últimas probabilidades
+        predictionHistory.push(probEPP);
+        if (predictionHistory.length > SMOOTHING_FRAMES) predictionHistory.shift();
+
+        // Calculamos el promedio
+        const avg = predictionHistory.reduce((a, b) => a + b, 0) / predictionHistory.length;
+
+        // Si el promedio de 10 fotos es > 0.90, aceptamos (Evita falsos positivos)
+        if (predictionHistory.length >= SMOOTHING_FRAMES && avg > 0.90) {
+            isScanning = false;
+            handleDetection(webcam.canvas.toDataURL());
+            return;
+        }
+
+        requestAnimationFrame(predictLoop);
+    }
+
+    function handleDetection(imageData) {
+        document.getElementById('status-bar').innerText = "EPP IDENTIFICADO";
+        document.getElementById('status-bar').style.background = "rgba(0, 255, 136, 0.2)";
+        document.getElementById('status-bar').style.color = "var(--green)";
+        document.getElementById('id-section').style.display = "block";
+        document.getElementById('p-photo').src = imageData;
+        document.getElementById("laser-line").style.display = "none";
+        if(webcam) webcam.stop();
+    }
+
+    function stopApp() {
+        isScanning = false;
+        if (webcam) webcam.stop();
+        
+        // Reinicio completo de interfaz
+        document.getElementById("webcam-container").innerHTML = "";
+        document.getElementById("img-preview").style.display = "none";
+        document.getElementById("laser-line").style.display = "none";
+        document.getElementById('id-section').style.display = "none";
+        document.getElementById('worker-card').style.display = "none";
+        document.getElementById('ui-main').style.display = "block";
+        document.getElementById('frame').style.display = "block";
+        
+        const status = document.getElementById('status-bar');
+        status.style.display = "block";
+        status.innerText = "SISTEMA INACTIVO";
+        status.style.background = "rgba(0, 242, 255, 0.1)";
+        status.style.color = "var(--neon)";
+        
+        document.getElementById('dni-input').value = "";
+        predictionHistory = [];
+    }
+
+    function toggleCamera() {
+        currentFacing = (currentFacing === "user") ? "environment" : "user";
+        startApp(currentFacing);
+    }
+
+    function handleImage(e) {
+        stopApp();
+        const reader = new FileReader();
+        reader.onload = async (f) => {
+            const img = document.getElementById("img-preview");
+            img.src = f.target.result;
+            img.style.display = "block";
+            document.getElementById('status-bar').innerText = "ANALIZANDO IMAGEN...";
+            
+            if (!model) model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+            const p = await model.predict(img);
+            
+            if (p[0].probability > 0.85) {
+                handleDetection(img.src);
+            } else {
+                alert("No se detectó EPP con suficiente claridad.");
+                stopApp();
+            }
+        };
+        reader.readAsDataURL(e.target.files[0]);
+    }
+
+    function showReport() {
+        const dni = document.getElementById('dni-input').value;
+        if (!dni) return alert("Ingrese ID del trabajador");
+        
+        document.getElementById('p-dni').innerText = "ID: " + dni;
+        document.getElementById('p-time').innerText = new Date().toLocaleString();
+        
+        // Ocultar todo menos el reporte
+        document.getElementById('frame').style.display = "none";
+        document.getElementById('ui-main').style.display = "none";
+        document.getElementById('id-section').style.display = "none";
+        document.getElementById('status-bar').style.display = "none";
+        document.getElementById('worker-card').style.display = "block";
+    }
+
+    function resetSystem() {
+        stopApp();
+    }
+
+    function downloadReport() {
+        const target = document.getElementById('worker-card');
+        const buttons = target.querySelectorAll('button');
+        buttons.forEach(b => b.style.display = 'none');
+
+        html2canvas(target).then(c => {
+            const link = document.createElement('a');
+            link.download = `SGA_REPORTE_${Date.now()}.jpg`;
+            link.href = c.toDataURL("image/jpeg", 0.9);
+            link.click();
+            buttons.forEach(b => b.style.display = 'block');
+        });
+    }
+</script>
+</body>
+</html>
